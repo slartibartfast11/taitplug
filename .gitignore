@@ -1,0 +1,10 @@
+# Do not accidentally publish radio personalities or channel inventories.
+*.m82p
+*.m8c
+*.srec
+samples/
+scans.toml
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
