@@ -14,23 +14,26 @@ It does not connect to a radio, change firmware, or perform radio programming.
 
 ## TM8100 research (experimental)
 
-Separate Linux utilities investigate the TM8100 serial programming protocol.
-The read-only `tm8100_probe.py` has successfully read a real DBVer 0089 radio
-and decoded conventional channels and its inline scan group. It also includes
-experimental offline edits for a restricted 0094 file layout.
+The Linux tools require Python 3.11 or later. The table covers the three
+tested personalities. See [protocol notes and test instructions](docs/tm8100-protocol.md)
+for exact models, firmware, record counts and the captured OEM command sequences.
 
-`tm8100_roundtrip.py` is a restricted experimental writer based on a complete
-successful OEM USB serial capture. **An unchanged native rewrite was
-hardware-validated on the tested radio on 2026-12-18**: all 175 configuration
-records matched after reset and full readback. Modified personalities have
-not yet been tested. It reads
-the radio by default. An explicit `--apply` rewrites only the live, unchanged
-configuration on the exact tested profile, then attempts a post-reset readback.
-It is not a general file uploader and is not part of the TM8200 editor.
+| Radio | DBVer | Probe read | Guarded preflight | Native rewrite |
+| --- | --- | --- | --- | --- |
+| UHF H600 | 0089 | Passed | Passed | Unchanged, 175/175 records matched after reset |
+| VHF B100 | 0094 | Passed | Passed | Disabled |
+| Midband A400 | 0094 | Passed | Unsupported | Disabled |
 
-See [TM8100 serial protocol research and test instructions](docs/tm8100-protocol.md)
-for hardware, framing, command sequence, USB capture method, backup and
-recovery precautions, known limitations, and next steps.
+Use `tm8100_probe.py` to read or inspect a personality. The current
+decoder can report an incorrect VHF vote group ID and omit both midband
+scan groups. The saved records retain the membership data. Restricted
+offline edits are available for some 0094 files.
+
+`tm8100_roundtrip.py` resets the radio and backs up its configuration by
+default. Only the tested UHF profile accepts `--apply`. This rewrites the
+live configuration unchanged and checks a fresh readback. Uploading edited
+files is unsupported. Keep a known-good PA backup and stop other serial
+clients before accessing the programming port.
 
 The remaining README describes the established **TM8200** offline editor.
 
