@@ -271,7 +271,19 @@ personality files or confidential channel data.
 
 ## Licence
 
-[MIT](LICENSE).
+Copyright (c) 2026 taitplug contributors.
+
+[AGPL-3.0-or-later](LICENSE): you may redistribute and/or modify this project
+under the GNU Affero General Public License, version 3 or any later version.
+
+The [original MIT notice](LICENSE-MIT) is retained; earlier MIT-licensed
+revisions remain available under their original terms.
+
+See [notices and related work](NOTICE.md) for attribution to
+[Tom Fanning (M0LTE)'s tait-codeplug project](https://github.com/M0LTE/tait-codeplug)
+and dependency information. The matching licence facilitates future
+collaboration; it does not imply that field mappings are interchangeable
+between radio models or database versions.
 
 This is an independent reverse-engineering project. It is not affiliated with
 or endorsed by Tait Communications.

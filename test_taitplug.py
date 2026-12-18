@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 taitplug contributors
+# Original MIT copyright and permission notice: see LICENSE-MIT.
 """Regression tests using the original DBVer 0062 sample personalities.
 
 Put the sample files under samples/ locally; intentionally not committed.
