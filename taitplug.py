@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 taitplug contributors
+# Original MIT copyright and permission notice: see LICENSE-MIT.
 """Experimental Tait TM8200 DBVer 0062 scan group editor (Python 3.11+).
 
 Read-only inspection and copy-on-write creation/editing of scan groups.

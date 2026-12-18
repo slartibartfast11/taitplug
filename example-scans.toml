@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 taitplug contributors
+# Original MIT copyright and permission notice: see LICENSE-MIT.
 # Example only: export your own existing group IDs and names first.
 # Edit members only. The named group must exist in the source personality.
 [[scan_groups]]
