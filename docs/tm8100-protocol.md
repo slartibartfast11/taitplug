@@ -1,17 +1,27 @@
 # TM8100 serial protocol research
 
-Status: **experimental**. The OEM read and write sequence was captured on a
-real TM8100 on 2026-12-18. On the same day the operator reported a successful
-native Linux unchanged-personality rewrite followed by reset and full
-readback: all 175 configuration records matched. Modified personalities,
-other configurations, radios and firmware versions remain untested.
-TM8200 personality editing is a separate implementation.
+## Hardware results as of 18 December 2026
 
-## Tested hardware and software
+The Linux probe read all three radios through their programming ports.
+Only the UHF profile has undergone a native unchanged rewrite. The operator
+reported an exact match after reset and full readback. No native test has
+yet established that a deliberate configuration change persists.
 
-- Radio identity: `TMAB12-H600_0102`
-- Firmware: `QMA1F_std_02.09.00.03`
-- Radio database versions: `0089,0084`
+| Model | Firmware (QMA1F_std_) | DB versions | Identity + configuration | Payload bytes¹ | Round-trip tool |
+| --- | --- | --- | --- | ---: | --- |
+| UHF `TMAB12-H600_0102` | 02.09.00.03 | 0089,0084 | 5 + 175 = 180 | 4,748 | Preflight and unchanged rewrite passed |
+| VHF `TMAB12-B100_0201` | 02.18.00.00 | 0094,0086 | 7 + 174 = 181 | 4,646 | Read-only preflight passed |
+| Midband `TMAB12-A400_0201` | 02.16.00.11 | 0094,0086 | 7 + 233 = 240 | 6,545 | Probe only, no round-trip profile |
+
+¹ Sum of configuration payload lengths, excluding item 00, framing and
+checksums. Counts describe the sampled personalities. A radio's channel
+capacity can exceed its populated row count.
+
+The operator supplied the native test results. The three probe images and
+UHF OEM capture were analysed separately. No raw captures are distributed.
+
+## UHF reference setup
+
 - Radio configuration DBVer: 0089 (the TM8100 PA saved a file in DBVer 0094)
 - Physical connection: front microphone/programming connector, not the rear
   CCDI control connection used on some installations.
@@ -42,7 +52,7 @@ database layouts can still be captured; field decoding may be incomplete.
 The saved probe container is not a guarantee that PA will load it directly
 or support restoring it; retain a genuine PA backup.
 
-### DBVer 0089 findings
+### Channel and group layout across 0089 and 0094
 
 LSB-first packed fields, independently compared against an OEM PA read/save:
 
@@ -52,7 +62,7 @@ LSB-first packed fields, independently compared against an OEM PA read/save:
 | 05 | 169-bit RF channel rows (181 bits in the compared 0094 save) |
 | 07 | 15-bit channel directory: bank bit 0, row reference bits 1–7, selector bits 8–14 |
 | 10 | 184-bit group definition, one group in the capture |
-| 11 | 9-bit group selector record; 0x101 matched displayed group 0 |
+| 11 | 9-bit row of uncertain purpose. See the cross-radio comparison below |
 | 12 | 19-bit membership rows: low 4 flags, 7-bit RF row reference, 8-bit next link |
 | 27 | Configuration database version |
 | 32 | 12-bit CTCSS table, values in tenths of Hz |
@@ -62,7 +72,39 @@ nine captured RF channel rows. RX and TX frequencies, CTCSS, bandwidth,
 and Power Off matched the PA channel summary. Other 0089 power settings,
 TX inhibit, DCS, group subtype and multi-group selector semantics need
 independent verification. Group membership is a circular link chain; the
-single captured group was selectable inline with conventional channels.
+UHF group was selectable inline with conventional channels.
+
+### Group interpretation and current decoder limits
+
+The operator confirmed the displayed group IDs and modes. Following the
+item 12 next links and resolving RF row references through item 07 gives
+the following rings. All offsets are zero-based, LSB first within each row.
+
+| Radio | RF rows | Displayed group | Mode | Member slots | Low nibble | Item 11 (whole table) |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| UHF | 9 | 0 | Scan | 0–8 | 0 | 0x101 |
+| VHF | 5 | 0 | Vote | 0–1 | 0 | 0x009 |
+| Midband | 52 | 2 | Scan | 0–15 | 1 | 0x000 |
+| Midband | 52 | 0 | Scan | 16–24 | 0 | 0x000 |
+
+Midband has two group definitions and only one item 11 row. The low
+nibble differs between two scan groups. Neither field alone identifies
+the group mode. The two rings close independently and share nine RF rows.
+
+The following expressions fit all four definitions in item 10. They are
+hypotheses, with only one nonzero ID and one vote group observed.
+
+- `(row >> 167) & 0x7f` yields the displayed IDs when paired by group
+  membership. The field width and linkage to the first member need confirmation.
+- `(row >> 115) & 3` yields 1 for all three scan groups and 2 for the vote
+  group. Other settings may covary with mode.
+
+The current probe recognises a single ring with zero low flags. It can
+print the incorrect candidate ID **4?** for the VHF vote group (actual ID
+**0**) and omit both midband groups. Neither result implies missing data
+in the saved image. Do not use provisional selector output to target edits.
+
+### Offline editing
 
 The probe also includes experimental offline editing of the narrow 0094
 single-group/receive-only layout. It refuses live 0089 input for those
@@ -117,18 +159,39 @@ entered the same radio using a single reset at 19200 without a baud change.
 | `r27` | `27000259007E\r>` | configuration version 0089 |
 | `p00` | `>` | select other page |
 | `r2F` | `2F000254007B\r>` | secondary version 0084 |
-| `p01` | `>` | select configuration page again |
-| `r01` and remaining `rXX` | records, `>` | full configuration read |
-| `r22` | record, `>` | repeated before write; purpose not established |
-| `b` | `>` | apparent begin |
-| `i51350125` | `>` | observed initialisation command, exact value |
-| `w<record>` | `>` | send each checksummed record, await response |
-| `e` | `>` | apparent finish/commit |
-| `^` | `v` | reset |
 
-The PA reset/re-entered programming mode between each of the three user
-operations. It selected page 01 before reading or writing configuration
-records. Read queries for items 20, 25, 3D, 3F, 40, 42, 50, 51 were empty
+Each OEM operation starts with the sequence above through `r2F`.
+The PA then follows exactly one of these paths. Spaces separate commands
+for readability. Each `rXX` returns zero or more CR-terminated records
+followed by a prompt. The final reset returns the boot banner.
+
+| Operation | Remaining commands in order |
+| --- | --- |
+| Interrogate | `^` |
+| Read | `p01`, one `rXX` per item below, `^` |
+| Program | `p01 r22 b i51350125`, 175 separate `w<record>` commands, `e ^` |
+
+UHF read order in hexadecimal, including empty items:
+
+```text
+01 02 03 04 05 07 09 0A 0F 10 11 12 14 15 16 18 19 1D 1E 1F
+20 22 24 25 26 27 2C 30 31 32 33 34 35 37 38 39 3A 3B 3C 3D
+3F 40 41 42 43 44 45 48 4A 4B 4C 4D 4E 50 51
+```
+
+During Program, `r22` returned one record. The radio returned a bare
+`>` after each of `b`, `i51350125`, every write and `e`. Begin,
+initialise and commit are working interpretations of these commands.
+The PA sent configuration records in ascending item and segment order.
+The capture ends after reset and banner. It contains no OEM post-write readback.
+
+The native probe uses a shorter path after `d00`. It reads identity,
+the descriptor table and a standard list extended with additional populated
+items. The guarded tool explicitly selects pages and checks versions,
+then reads a fixed profile. Its preflight reopens the saved file locally.
+Only a successful `--apply` run includes a fresh post-reset radio read.
+
+Read queries for items 20, 25, 3D, 3F, 40, 42, 50, 51 were empty
 on this personality. There were 47 populated configuration items,
 175 records and 4,748 binary payload bytes. The five item-00 identity
 records were read, but **not** included in the write. Every written
@@ -163,7 +226,7 @@ python3 tm8100_roundtrip.py --port /dev/ttyS0 --backup vhf-preflight.m8p
 ## Guarded native round trip (unchanged rewrite hardware-validated)
 
 `tm8100_roundtrip.py` is the first experimental writer, separate from
-the read-only probe. It works only on the captured model, firmware,
+the read-only probe. Writing is limited to the UHF reference model, firmware,
 versions and configuration *shape* (exact populated section lengths and
 record segmentation, 175 records). It is deliberately not a general
 codeplug uploader, does not accept a file to upload, and never writes
@@ -234,10 +297,24 @@ each serial stream in time order, split on CR and prompts, and compare
 decoded checksummed records.
 
 A Wine/socat PTY proxy captured a prompt but the legacy PA's COM timer
-server failed at runtime. USBPcap worked without altering the serial
+server appeared in RPC errors. The cause of the crash remains unknown. USBPcap worked without altering the serial
 timing or virtualising the COM port. Captures may contain unrelated USB
 traffic as well as private radio configurations; inspect locally and
 never publish the raw capture, wire log, or production codeplug.
+
+## Outstanding experiments
+
+1. Capture separate OEM read and unchanged program sessions on each 0094
+   radio. Compare page selection, item order, the pre-write read, the exact
+   initialisation argument and end response. A shared DB version alone
+   does not establish write compatibility.
+2. In PA copies, vary only the group ID, then only the mode. Compare item
+   10 and related fields. Use a second group with a different first member
+   to establish the ring head and distinguish it from stored channel defaults.
+3. For a future UHF modified-write test, plan a reversible reorder of two
+   tail members, verify the intended diff offline and compare a fresh
+   post-reset read with the intended image. The current writer has no
+   modified-image input or automatic rollback.
 
 ## Related research
 
