@@ -206,7 +206,7 @@ Use `python3 taitplug.py --help` or
 
 ## Validation status
 
-**Experimental, with CPS validation.** Differential tests against
+**Hardware validated on a TM8200, with experimental format support.** Differential tests against
 CPS-generated reference files have reproduced membership replacement,
 reordering, shrinking, renaming and group creation. Generated personalities
 containing expanded memberships and multiple new groups across zones have
@@ -216,8 +216,15 @@ CPS sometimes rearranges internal membership records on save while
 preserving the intended group settings and channel order. Byte-for-byte
 identity with a CPS resave is therefore not always expected.
 
-Physical radio programming and operation are pending validation. Always keep
-a known-good personality and verify generated files in genuine Tait CPS.
+An end-to-end hardware test confirmed that a generated personality could be
+opened in Tait CPS and programmed into a physical TM8200. The radio accepted
+the modified and newly created scan groups, displayed their labels on its LCD,
+and successfully selected scan groups through the existing external control
+interface. Scan groups were selectable through normal channel selection without
+requiring a separate operating mode.
+
+This confirms the tested workflow on the supported radio and database version.
+Always keep a known-good personality and verify generated files in genuine Tait CPS.
 
 ## Format research
 
