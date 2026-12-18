@@ -1,154 +1,270 @@
 # taitplug
 
-Experimental Tait TM8200 **scan group editor** for personality files (`.m82p`).
+A command-line utility for inspecting and editing scan groups in Tait TM8200
+personality files (`.m82p`).
 
-Supports `DBVer=0062` personalities saved by Tait CPS build 6.20.0.0.
-Python 3.11+; no third-party dependencies.
+taitplug is designed for operators who maintain radio channel configurations in
+Tait's Customer Programming Software (CPS) but want to manage scan lists
+programmatically. Export the existing scan groups, edit a straightforward TOML
+configuration, generate a new personality file, and open it in CPS to review
+and program the radio.
 
-## What it does
+The utility works offline on saved personality files. It does not connect
+to a radio, change firmware, or perform radio programming.
 
-- Inspects the codeplug container and checks record lengths/checksums.
-- Resolves channel numbers and names across zones.
-- Lists existing scan groups and their ordered members.
-- Exports scan memberships to TOML.
-- Updates the membership of existing, populated scan groups.
-- Renames existing groups.
-- Creates new ordinary scan groups in existing zones, including multiple groups in one build.
-- Preserves RF programming, other groups, and unrelated personality blocks.
-- Can allocate additional membership records (experimental `--allow-growth`).
+## Features
 
-The genuine Tait CPS remains necessary for radio programming, editing RF configuration and advanced scan policies.
+- List channels and scan groups, including their zone, number and label.
+- Export existing scan groups and ordered members to TOML.
+- Replace, add, remove and reorder members of existing scan groups.
+- Rename existing scan groups.
+- Expand an existing scan group beyond its allocated membership slots.
+- Create multiple new scan groups across existing zones in one operation.
+- Include channels from different zones in a single scan group.
+- Validate record lengths, checksums and scan membership links.
+- Preserve RF channel settings and unrelated personality data.
 
-## Quick start
+## Compatibility
+
+| Requirement | Supported |
+|---|---|
+| Radio family | Tait TM8200 |
+| Personality format | `.m82p` |
+| Database version | `DBVer=0062` |
+| CPS build tested | 6.20.0.0 |
+| Python | 3.11 or later |
+
+No third-party Python packages are required. Other radio models, database
+versions and personality formats have not been validated.
+
+## Getting started
+
+Clone the repository and check that Python is available.
+
+```bash
+git clone https://github.com/slartibartfast11/taitplug.git
+cd taitplug
+python3 --version
+```
+
+On Windows, use `python` or `py -3` in place of `python3` if appropriate.
+
+### 1. Save and inspect a personality
+
+Use Tait CPS to read or open your radio configuration and save a copy as
+`radio.m82p`. Keep the original as a backup.
 
 ```bash
 python3 taitplug.py validate radio.m82p
 python3 taitplug.py channel-list radio.m82p
 python3 taitplug.py scan-list radio.m82p
-python3 taitplug.py scan-export radio.m82p scans.toml
-
-# Edit scans.toml and keep the existing group IDs and names.
-python3 taitplug.py scan-build radio.m82p scans.toml updated.m82p
-
-# Allow expansion beyond the existing allocated slots.
-python3 taitplug.py scan-build radio.m82p scans.toml expanded.m82p --allow-growth
 ```
 
-Output files must not already exist. Keep an untouched backup of the source personality.
+The scan list shows the internal group ID followed by the displayed zone and
+group number. For example, a fictional personality might contain:
 
-Example excerpt (group ID and name must match your own export):
+```text
+0: North:10 Local (3 members, 3 allocated slots)
+  North:101, North:102, North:103
+1: South:10 Regional (2 members, 2 allocated slots)
+  South:201, South:202
+```
+
+The internal ID is a zero-based index. It is separate from the group number
+displayed on the radio.
+
+### 2. Export and edit the configuration
+
+```bash
+python3 taitplug.py scan-export radio.m82p scans.toml
+```
+
+Open `scans.toml` in a text editor. The examples below use fictional zones
+called **North** and **South**, with illustrative channel numbers. Replace
+them with the actual zones, numbers and group IDs from your personality.
+
+#### Edit or rename an existing scan group
 
 ```toml
 [[scan_groups]]
-id = 5
-name = "WARSUG"
-members = ["WAERN:110", "WAERN:329", "WAERN:139", "WAERN:101"]
+id = 0
+name = "Local"
+new_name = "Local Day"
+members = [
+    "North:103",
+    "North:101",
+    "South:201",
+]
 ```
 
-Group IDs are **zero-based internal indexes**, distinct from the displayed scan group number. Channel addresses are `ZoneName:DisplayedNumber` (or `ZoneID:Number`). Member order is significant. Omitted groups retain their names, members and policies. Add `new_name = "New label"` to an existing group's table to rename it.
+- `id` identifies the existing group in the input personality.
+- `name` must match its current label exactly.
+- `new_name` is optional and specifies a replacement label.
+- `members` contains the complete desired membership, in scan-list order.
+- Every member of an existing group must use a qualified address, such as
+  `"North:101"`. Numeric zone IDs may also be used in the address.
 
-### Create groups
+Omit any group you do not wish to edit. Unlisted groups retain their
+membership, labels and policies.
 
-Add one or more `[[new_scan_groups]]` tables to the same TOML file:
+#### Create a new scan group
+
+Add a `[[new_scan_groups]]` entry to the same TOML file.
 
 ```toml
 [[new_scan_groups]]
-zone = "Example zone"
-number = 46
-name = "LOCAL"
-members = [1, 25, 50]
+zone = "North"
+number = 11
+name = "Local Night"
+members = [101, 102, 104]
 
 [[new_scan_groups]]
-zone = "Another zone"
-number = 3
-name = "REGIONAL"
-members = [101, 102, "Example zone:1"]
+zone = "South"
+number = 12
+name = "Wide Area"
+members = [201, 202, "North:103"]
 ```
 
-Replace the example zones and numbers with entries from your personality.
-The group number must be unused by both channels and scan groups in that zone.
-For new groups, integer members denote channels in the group's zone.
-Use a fully qualified channel address for a member from another zone.
-New groups use the ordinary scan defaults observed in CPS-created reference
-files, including initial channel references to the first member. Review
-priority and transmit-revert behavior in CPS.
+- `zone` is the name or numeric ID of an existing zone.
+- `number` is the desired displayed group number. It must be unused by both
+  channels and scan groups in that zone.
+- `name` is the displayed group label.
+- `members` defines the ordered channel list. For new groups, plain integers
+  refer to channels in that group's zone. Qualified addresses can refer to
+  channels in any zone.
 
-Existing-group edits are applied first, using the internal IDs of the input
-personality. Each new group is then inserted in turn. Subsequent insertions
-may shift internal IDs, so export the resulting file again before another
-round of ID-based edits. New groups allocate their own slots automatically.
-`--allow-growth` remains the switch for expanding existing groups.
+New groups do not take an `id` field. The utility creates their internal
+records automatically.
 
+Existing-group edits are applied first, followed by new groups in TOML order.
+Internal indexes can change when a new group is inserted. Export the new
+personality again before making further ID-based edits.
 
-## Validation
+### 3. Generate a new personality
 
-Original reference experiments demonstrated that replacing, reordering, and removing WARSUG members reproduce Tait-generated database blocks. A combined edit was opened and resaved in CPS without database changes.
+```bash
+python3 taitplug.py scan-build radio.m82p scans.toml updated.m82p
+```
 
-Further tests in CPS verified that two generated files had the expected scan memberships:
+If an existing group needs more membership slots than it currently has,
+explicitly enable growth.
 
-- **Test C:** WARSUG reduced from 50 to 8 members.
-- **Test D:** TESTSCAN expanded from 3 to 8 members.
+```bash
+python3 taitplug.py scan-build radio.m82p scans.toml updated.m82p --allow-growth
+```
 
-**Important:** When CPS resaved expanded Test D, it preserved the eight desired channels but rewrote some scan membership and scan-definition bytes (partition 01, blocks `12` and `10`). The result is therefore **semantically accepted**, not byte-identical. This normalization is still under investigation. Do not assume that the editor duplicates every internal CPS allocation convention.
+New groups allocate their own membership slots automatically.
+`--allow-growth` is only needed when expanding existing groups beyond their
+allocated slots.
 
-The group creation algorithm reproduces the first CPS-created reference
-database exactly. The second reference (a new group inserted in a different
-zone) matches all database blocks except scan membership allocation and the
-corresponding pointers. Its ordered memberships and other definition fields
-match. CPS accepted generated Test E (one inserted group) and Test F (two
-inserted groups across zones). A rename reproduces the CPS-generated database.
+The output file must not already exist. The utility never overwrites the
+source personality or an existing output file.
 
-No physical radio programming has been validated.
+### 4. Review in CPS
 
-## Limits and precautions
+```bash
+python3 taitplug.py validate updated.m82p
+python3 taitplug.py scan-list updated.m82p
+```
 
-- Only TM8200 personalities with database version 0062 are supported.
-- An existing scan group must already contain at least one member; the editor cannot populate an empty group.
-- 1–50 members per group is a conservative, experimentally supported range.
-- Creating a group's initial template in a personality with no existing scan
-  groups is not yet supported. Create the first group in CPS.
-- New groups use a fixed observed default policy, printable 1–14 UTF-16-unit
-  labels and an unused zone number in the 11-bit field. Creation validates
-  the expected schema, label links and group identifiers before writing.
-- Renumbering or deleting existing groups and changing priority channels,
-  transmit revert or scan policies are not implemented.
-- The editor retains existing group policies, which may need reassessment after membership changes.
-- `--allow-growth` appends membership records; CPS may normalize their layout when saving.
-- Carefully inspect all resulting scan groups, priorities and relevant RF settings in genuine CPS before programming a radio.
-- Do not publish production codeplugs or frequency/channel lists unless you have checked that their contents are appropriate for publication.
+Open the generated `.m82p` in Tait CPS. Confirm the group numbers, labels,
+members, priority settings, transmit-revert settings and relevant RF
+configuration. Save and program using CPS when satisfied.
 
-## Format notes (DBVer 0062)
+The validation command checks the file structure and membership links. It
+does not establish that a configuration is suitable for a particular radio,
+network or operating licence.
 
-The textual container stores block ID, segment index, payload length, payload and one-byte additive checksum.
+## Command reference
 
-Relevant partition 01 blocks:
+| Command | Arguments | Purpose |
+|---|---|---|
+| `validate` | `FILE` | Check supported format, record checksums and scan links |
+| `channel-list` | `FILE` | List channel addresses and labels |
+| `scan-list` | `FILE` | List groups, member addresses and allocated slots |
+| `scan-export` | `FILE CONFIG` | Write the existing groups to TOML |
+| `scan-build` | `FILE CONFIG OUTPUT [--allow-growth]` | Apply configuration and write a new personality |
 
-| Block | Meaning |
+Use `python3 taitplug.py --help` or
+`python3 taitplug.py scan-build --help` for command-line help.
+
+## Current limitations
+
+- Supported group size is 1–50 unique members. This is the experimentally
+  supported range.
+- New and renamed labels must be printable and contain 1–14 UTF-16 code units
+  (14 characters for typical ASCII labels).
+- A personality must contain at least one existing scan group before new
+  groups can be created by taitplug. Create the first group in CPS if needed.
+- Existing empty groups cannot yet be populated.
+- Deleting or renumbering an existing group is not currently implemented.
+- RF configuration, scan priority, transmit revert, voting and other advanced
+  scan policies cannot be configured through taitplug.
+- Existing group policies are preserved during membership changes. New groups
+  use ordinary scan defaults observed in CPS-created references, with initial
+  channel references set to the first member. Review these settings in CPS.
+
+## Validation status
+
+**Experimental, with CPS validation.** Differential tests against
+CPS-generated reference files have reproduced membership replacement,
+reordering, shrinking, renaming and group creation. Generated personalities
+containing expanded memberships and multiple new groups across zones have
+also been opened and checked successfully in CPS.
+
+CPS sometimes rearranges internal membership records on save while
+preserving the intended group settings and channel order. Byte-for-byte
+identity with a CPS resave is therefore not always expected.
+
+Physical radio programming and operation are pending validation. Always keep
+a known-good personality and verify generated files in genuine Tait CPS.
+
+## Format research
+
+The implementation is based on reverse engineering the DBVer 0062 personality
+format. The ASCII-hex container stores a block ID, segment index, payload
+length, payload and additive checksum.
+
+Relevant blocks in partition 01 include:
+
+| Block (hex) | Observed purpose |
 |---|---|
-| `01` | Seven-byte table descriptors, including record width/count |
-| `07` | Channel directory (57-bit records) |
-| `10` | Scan group definitions (266-bit records) |
-| `12` | Scan membership (45-bit records) |
-| `49` | Labels / metadata (variable-length records) |
+| `01` | Seven-byte table descriptors containing record widths and counts |
+| `07` | Channel directory, 57-bit records |
+| `10` | Scan group definitions, 266-bit records |
+| `12` | Scan membership, 45-bit records |
+| `49` | Variable-length labels and associated metadata |
+| `4E`, `4F`, `6A`, `88`, `91` | Additional observed references updated during creation |
 
-Membership records form **circular doubly linked lists** with 12-bit next/previous indexes. Membership edits update block `12` and its count in block `01` on growth. Renames change the label payload in block `49`. Creation also inserts group and label records, remaps channel/group label indexes and updates observed references in blocks `4E`, `4F`, `6A`, `88` and `91`. Group definitions are sorted by zone and displayed number. Existing membership slots and persistent group identifiers are preserved.
+Scan membership records form circular doubly linked lists. Scan group
+definitions contain two membership-head references at bits 174–185 and
+241–252, a label reference at bits 196–206, a displayed number at bits 208–218
+and a zone reference at bits 219–229 (LSB-first).
 
-Scan definition fields include the zone at bits 219–229, displayed number at
-208–218, label reference at 196–206 and membership heads at 174–185 and
-241–252 (LSB-first). Label metadata contains type (6 bits), next and previous
-label references (12 bits each) and an owner/reference field (12 bits).
-The CPS may arrange membership records differently on save.
+New group creation inserts definitions and labels and updates affected
+references while retaining existing membership slots and persistent
+group identifiers. See [the source code](taitplug.py) for the implementation
+and validation checks.
 
-See source code for field definitions and invariant checks.
-
-## Tests
+## Development and tests
 
 ```bash
 python3 -m unittest -v test_taitplug.py
 ```
 
-The regression suite expects a local `samples/` directory with the original and differential reference personalities and the WAERN TSV export. These private test fixtures are deliberately excluded from the public repository by `.gitignore`. Optional additional fixtures `scannew2.m82p`, `scanrename.m82p` and `generated-scan-D resaved.m82p` enable further comparisons. Tests using unavailable optional fixtures are skipped.
+The regression suite includes differential comparisons against privately
+held CPS-created personalities. Sample codeplugs and channel inventories are
+intentionally excluded from the repository. Tests that need unavailable
+fixtures are skipped.
 
-## Scope
+Contributions and independently generated test cases are welcome. When
+reporting an issue, include the radio model, database version, CPS version
+and a description of the operation. Please avoid uploading production
+personality files or confidential channel data.
 
-Unofficial reverse-engineering project, not affiliated with or endorsed by Tait Communications. MIT licensed.
+## Licence
+
+[MIT](LICENSE).
+
+This is an independent reverse-engineering project. It is not affiliated with
+or endorsed by Tait Communications.
