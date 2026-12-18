@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimental TM8100 DBVer 0089 unchanged-personality round trip.
+"""Experimental TM8100 read preflight and DBVer 0089 unchanged-personality round trip.
 
 Default: read and back up only (the radio is reset). --apply enables a full
 rewrite of the fresh live configuration and independent post-reset readback.
@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+from dataclasses import dataclass
 import sys
 import time
 
@@ -36,6 +37,55 @@ LENGTHS = {int(k, 16): int(v) for k, v in (
 EMPTY = set(bytes.fromhex("20 25 3D 3F 40 42 50 51"))
 READ_ORDER = sorted(LENGTHS.keys() | EMPTY)
 IDENTITY = {"model": MODEL, "firmware": FIRMWARE, "versions": VERSIONS}
+
+
+# The VHF DBVer 0094 image was independently read using the native probe.
+# These are only identity fields and observed lengths, not RF payloads.
+VHF_IDENTITY = {
+    "model": "TMAB12-B100_0201",
+    "firmware": "QMA1F_std_02.18.00.00",
+    "versions": "0094,0086",
+}
+VHF_LENGTHS = {int(k, 16): int(v) for k, v in (
+    entry.split(":") for entry in (
+        "01:392 02:2282 03:114 04:63 05:114 07:10 09:37 0A:63 0F:10 "
+        "10:23 11:2 12:5 14:2 15:25 16:1 18:6 19:12 1E:3 22:13 "
+        "24:6 26:3 27:2 2C:7 32:8 33:15 34:5 35:15 37:216 38:56 39:8 "
+        "3A:1 3B:20 3C:241 41:2 43:1 44:15 45:21 48:9 4A:758 4B:14 "
+        "4C:8 4D:4 4E:31 52:1 53:2"
+    ).split()
+)}
+VHF_EMPTY = set(bytes.fromhex("1D 1F 20 25 30 31 3D 3F 40 42 4F 50 51"))
+
+
+@dataclass(frozen=True)
+class ReadProfile:
+    identity: dict[str, str]
+    lengths: dict[int, int]
+    empty: set[int]
+    record_count: int
+    writable: bool
+
+    @property
+    def versions(self) -> tuple[str, str]:
+        primary, secondary = self.identity["versions"].split(",")
+        return primary, secondary
+
+
+UHF = ReadProfile(IDENTITY, LENGTHS, EMPTY, 175, True)
+VHF = ReadProfile(VHF_IDENTITY, VHF_LENGTHS, VHF_EMPTY, 174, False)
+READ_PROFILES = (UHF, VHF)
+
+
+def select_profile(actual: dict[str, str]) -> ReadProfile:
+    for profile in READ_PROFILES:
+        if all(actual.get(k) == value for k, value in profile.identity.items()):
+            return profile
+    raise ProbeError(f"Unsupported identity: {actual!r}")
+
+
+def version_record(section: int, version: str) -> Record:
+    return Record(section, 0, int(version).to_bytes(2, "little"))
 
 
 class RoundtripSerial(LinuxSerial):
@@ -78,29 +128,33 @@ class CPSReader(Reader):
                 f"r{section:02X}: wrong section or non-contiguous records")
         return result
 
-    def read_oem_image(self) -> Image:
+    def read_oem_image(self, *, write_requested: bool = False) -> Image:
         self.connect()
         ident = self.section(0)
         actual = Image(ident).identity()
-        require(all(actual.get(k) == v for k, v in IDENTITY.items()),
-                f"Unsupported identity: {actual!r}")
+        profile = select_profile(actual)
+        require(not write_requested or profile.writable,
+                "This model/firmware is read-only; no write is authorised")
+        primary, secondary_version = profile.versions
+        notice(f"Matched DBVer {primary} profile ({'rewrite-capable' if profile.writable else 'read-only'}).")
         self.expect_prompt("p01")
         version = self.section(0x27)
-        require(version == [Record(0x27, 0, b"\x59\x00")], "Wrong page 01 version")
+        require(version == [version_record(0x27, primary)], "Wrong page 01 version")
         self.expect_prompt("p00")
         secondary = self.section(0x2F)
-        require(secondary == [Record(0x2F, 0, b"\x54\x00")], "Wrong page 00 version")
+        require(secondary == [version_record(0x2F, secondary_version)], "Wrong page 00 version")
         self.expect_prompt("p01")
         records = list(ident)
-        for i, section in enumerate(READ_ORDER, 1):
+        read_order = sorted(profile.lengths.keys() | profile.empty)
+        for i, section in enumerate(read_order, 1):
             block = self.section(section)
-            require(sum(len(r.payload) for r in block) == LENGTHS.get(section, 0),
+            require(sum(len(r.payload) for r in block) == profile.lengths.get(section, 0),
                     f"r{section:02X}: unexpected length; unsupported configuration shape")
             records.extend(block)
-            notice(f"[{i:02d}/{len(READ_ORDER):02d}] item {section:02X}: {len(block)} records")
+            notice(f"[{i:02d}/{len(read_order):02d}] item {section:02X}: {len(block)} records")
         image = Image(records)
         require(image.sections[0x27] == version, "Version changed during read")
-        validate_profile(image)
+        validate_read_profile(image, profile)
         return image
 
     def finish(self) -> None:
@@ -111,25 +165,31 @@ class CPSReader(Reader):
         notice("Reset acknowledged.")
 
 
-def validate_profile(image: Image) -> list[Record]:
+def validate_read_profile(image: Image, profile: ReadProfile) -> list[Record]:
     actual = image.identity()
-    require(all(actual.get(k) == v for k, v in IDENTITY.items()),
+    require(all(actual.get(k) == v for k, v in profile.identity.items()),
             "Unsupported model/firmware/version")
-    require(set(image.sections) == {0} | LENGTHS.keys(), "Unexpected populated sections")
-    require(set(image.items()) == (LENGTHS.keys() | EMPTY) - {1, 2},
+    require(set(image.sections) == {0} | profile.lengths.keys(), "Unexpected populated sections")
+    require(set(image.items()) == (profile.lengths.keys() | profile.empty) - {1, 2},
             "Unexpected item descriptor set")
-    require(image.version() == "0089", "Wrong database version")
-    require(len(image.sections[0x27]) == 1 and image.payload(0x27) == b"\x59\x00",
+    primary, _ = profile.versions
+    require(image.version() == primary, "Wrong database version")
+    require(image.sections[0x27] == [version_record(0x27, primary)],
             "Wrong configuration version record")
-    for section, expected in LENGTHS.items():
+    for section, expected in profile.lengths.items():
         payload = image.payload(section)
         require(len(payload) == expected, f"Item {section:02X}: wrong byte count")
         require([len(r.payload) for r in image.sections[section]] ==
                 [min(32, expected - offset) for offset in range(0, expected, 32)],
                 f"Item {section:02X}: unexpected record segmentation")
     records = [r for r in image.records if r.section != 0]
-    require(len(records) == 175, "Unexpected number of records")
+    require(len(records) == profile.record_count, "Unexpected number of records")
     return records
+
+
+def validate_profile(image: Image) -> list[Record]:
+    """The writer stays restricted to the original hardware-tested profile."""
+    return validate_read_profile(image, UHF)
 
 
 def save_verified(image: Image, destination: Path) -> None:
@@ -182,7 +242,7 @@ def run(args) -> None:
         line = RoundtripSerial(args.port, log, 19200)
         reader = CPSReader(line, args.boot_wait, args.timeout, "reset")
         try:
-            before = reader.read_oem_image()
+            before = reader.read_oem_image(write_requested=args.apply)
             save_verified(before, backup)
             if not args.apply:
                 reader.finish()
@@ -193,7 +253,7 @@ def run(args) -> None:
             reader.finish()
             time.sleep(3)
             reader = CPSReader(line, args.boot_wait, args.timeout, "reset")
-            after = reader.read_oem_image()
+            after = reader.read_oem_image(write_requested=True)
             save_verified(after, verified)
             require(before.sections[0] == after.sections[0], "Identity differs after restart")
             expected = validate_profile(before)
