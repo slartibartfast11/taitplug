@@ -8,3 +8,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
+# TM8100 personalities and serial/USB capture artifacts
+*.m8p
+*.pcap
+*.pcapng
+*.wire.log
