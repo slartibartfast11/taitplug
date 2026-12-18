@@ -149,9 +149,10 @@ A second native probe dump, from model `TMAB12-B100_0201` with firmware
 `QMA1F_std_02.18.00.00` and reported versions `0094,0086`, contains 174
 configuration records plus seven identity records. Its observed section
 lengths and item descriptors are now recognised by the round-trip tool
-**for reading only**. The stricter OEM page-selection sequence and the
-secondary version check (expected 0086) have not yet been tried live on
-this model. The tool refuses `--apply` before any write command for this
+**for reading only**. The native read-only preflight subsequently succeeded on this hardware
+on 2026-12-18, including the OEM-style page-selection and secondary
+version (0086) check. The operator reported 181 records saved and re-read,
+a reset acknowledgement, and no configuration write sent. The tool refuses `--apply` before any write command for this
 profile. Its actual initialisation argument must first be captured from
 an OEM programming operation. The original UHF write guard is unchanged.
 
