@@ -143,6 +143,22 @@ and the reason for the pre-write r22 are not yet established. The different
 initialisation argument published for newer DBVer 0095,
 `i53380146`, is not assumed to apply to 0089.
 
+## VHF DBVer 0094 read-only preflight
+
+A second native probe dump, from model `TMAB12-B100_0201` with firmware
+`QMA1F_std_02.18.00.00` and reported versions `0094,0086`, contains 174
+configuration records plus seven identity records. Its observed section
+lengths and item descriptors are now recognised by the round-trip tool
+**for reading only**. The stricter OEM page-selection sequence and the
+secondary version check (expected 0086) have not yet been tried live on
+this model. The tool refuses `--apply` before any write command for this
+profile. Its actual initialisation argument must first be captured from
+an OEM programming operation. The original UHF write guard is unchanged.
+
+```sh
+python3 tm8100_roundtrip.py --port /dev/ttyS0 --backup vhf-preflight.m8p
+```
+
 ## Guarded native round trip (unchanged rewrite hardware-validated)
 
 `tm8100_roundtrip.py` is the first experimental writer, separate from
