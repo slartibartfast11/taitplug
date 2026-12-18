@@ -9,20 +9,20 @@ import tm8100_roundtrip as rt
 from tm8100_probe import Image, Record, ProbeError
 
 
-def synthetic_image():
+def synthetic_image(profile=rt.UHF):
     records = [
-        Record(0, 0, rt.MODEL.encode()),
-        Record(0, 1, rt.FIRMWARE.encode()),
-        Record(0, 2, rt.VERSIONS.encode()),
+        Record(0, 0, profile.identity["model"].encode()),
+        Record(0, 1, profile.identity["firmware"].encode()),
+        Record(0, 2, profile.identity["versions"].encode()),
         Record(0, 3, b"TEST"),
         Record(0, 4, b"TEST"),
     ]
     descriptors = b"".join(
         bytes((k,)) + bytes(6)
-        for k in sorted((rt.LENGTHS.keys() | rt.EMPTY) - {1, 2})
+        for k in sorted((profile.lengths.keys() | profile.empty) - {1, 2})
     )
-    for section, size in rt.LENGTHS.items():
-        data = (descriptors if section == 1 else b"\x59\x00" if section == 0x27
+    for section, size in profile.lengths.items():
+        data = (descriptors if section == 1 else rt.version_record(0x27, profile.versions[0]).payload if section == 0x27
                 else bytes([section]) * size)
         records.extend(Record(section, i // 32, data[i:i+32])
                        for i in range(0, len(data), 32))
@@ -60,7 +60,7 @@ class FakeSerial:
                 self.reads += 1
             if section == 0x2F:
                 assert self.page == ord("0")
-                records = [Record(0x2F, 0, b"\x54\x00")]
+                records = [rt.version_record(0x2F, self.image.identity()["versions"].split(",")[1])]
             else:
                 if section:
                     assert self.page == ord("1")
@@ -148,6 +148,33 @@ class RoundtripTests(unittest.TestCase):
             commands, err = self.execute(tmp, image=Image(records))
             self.assertIn("Unsupported identity", err)
             self.assertNotIn(b"b\r", commands)
+
+    def test_vhf_read_only_profile(self):
+        image = synthetic_image(rt.VHF)
+        with TemporaryDirectory() as tmp:
+            commands, err = self.execute(tmp, apply=False, image=image)
+            self.assertIsNone(err)
+            self.assertEqual(Image.load(Path(tmp) / "test.m8p").records, image.records)
+            self.assertEqual(len(rt.validate_read_profile(image, rt.VHF)), 174)
+            self.assertIn(b"r4F\r", commands)
+            self.assertIn(b"r53\r", commands)
+            self.assertFalse(any(c.startswith((b"w", b"b", b"i", b"e")) for c in commands))
+
+    def test_vhf_apply_rejected_early(self):
+        image = synthetic_image(rt.VHF)
+        with TemporaryDirectory() as tmp:
+            commands, err = self.execute(tmp, apply=True, image=image)
+            self.assertIn("read-only", err)
+            self.assertNotIn(b"p01\r", commands)
+            self.assertFalse(any(c.startswith((b"w", b"b", b"i", b"e")) for c in commands))
+            self.assertFalse((Path(tmp) / "test.m8p").exists())
+
+    def test_vhf_writer_guard_cannot_be_bypassed_via_rewrite(self):
+        reader = Mock()
+        with self.assertRaises(ProbeError):
+            rt.rewrite(reader, synthetic_image(rt.VHF))
+        reader.section.assert_not_called()
+        reader.expect_prompt.assert_not_called()
 
     def test_transport_write_allowlist(self):
         line = object.__new__(rt.RoundtripSerial)
