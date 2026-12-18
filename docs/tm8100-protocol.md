@@ -1,9 +1,11 @@
 # TM8100 serial protocol research
 
 Status: **experimental**. The OEM read and write sequence was captured on a
-real TM8100 on 2026-12-18. Native Linux reading was hardware-tested; native
-writing is not yet hardware-validated. TM8200 personality editing is a
-separate implementation.
+real TM8100 on 2026-12-18. On the same day the operator reported a successful
+native Linux unchanged-personality rewrite followed by reset and full
+readback: all 175 configuration records matched. Modified personalities,
+other configurations, radios and firmware versions remain untested.
+TM8200 personality editing is a separate implementation.
 
 ## Tested hardware and software
 
@@ -141,7 +143,7 @@ and the reason for the pre-write r22 are not yet established. The different
 initialisation argument published for newer DBVer 0095,
 `i53380146`, is not assumed to apply to 0089.
 
-## Guarded native round trip (not hardware tested yet)
+## Guarded native round trip (unchanged rewrite hardware-validated)
 
 `tm8100_roundtrip.py` is the first experimental writer, separate from
 the read-only probe. It works only on the captured model, firmware,
@@ -179,8 +181,20 @@ identity records, firmware or changed RF settings.
    Do not disconnect power or restart the external radio controller blindly.
    Inspect the log and use the official PA / appropriate recovery procedure.
 
-Passing software tests and observing successful OEM writes do not establish
-that a native implementation is safe for every radio. A bare prompt is not
+The first native round trip on the captured radio succeeded on 2026-12-18.
+The operator reported the utility's final success message:
+
+```text
+SUCCESS: all 175 configuration records match after reset and full readback.
+```
+
+This was an unchanged rewrite of the live personality, not a test of a
+modified configuration or an arbitrary external file. The complete wire
+log was not independently reviewed for this native run. The result is
+limited to the tested radio/profile.
+
+Passing software tests and a successful unchanged-write hardware test do
+not establish that a native implementation is safe for every radio. A bare prompt is not
 proof the configuration was persisted; post-reset readback is mandatory.
 
 ## Reproducing the USB capture
