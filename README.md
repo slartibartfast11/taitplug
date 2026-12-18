@@ -9,8 +9,27 @@ programmatically. Export the existing scan groups, edit a straightforward TOML
 configuration, generate a new personality file, and open it in CPS to review
 and program the radio.
 
-The utility works offline on saved personality files. It does not connect
-to a radio, change firmware, or perform radio programming.
+The TM8200 utility (`taitplug.py`) works offline on saved personality files.
+It does not connect to a radio, change firmware, or perform radio programming.
+
+## TM8100 research (experimental)
+
+Separate Linux utilities investigate the TM8100 serial programming protocol.
+The read-only `tm8100_probe.py` has successfully read a real DBVer 0089 radio
+and decoded conventional channels and its inline scan group. It also includes
+experimental offline edits for a restricted 0094 file layout.
+
+`tm8100_roundtrip.py` is a more restricted, **not yet hardware-validated**
+experiment based on a complete successful OEM USB serial capture. It reads
+the radio by default. An explicit `--apply` rewrites only the live, unchanged
+configuration on the exact tested profile, then attempts a post-reset readback.
+It is not a general file uploader and is not part of the TM8200 editor.
+
+See [TM8100 serial protocol research and test instructions](docs/tm8100-protocol.md)
+for hardware, framing, command sequence, USB capture method, backup and
+recovery precautions, known limitations, and next steps.
+
+The remaining README describes the established **TM8200** offline editor.
 
 ## Features
 
@@ -257,6 +276,8 @@ and validation checks.
 
 ```bash
 python3 -m unittest -v test_taitplug.py
+# Linux: additional TM8100 synthetic / pseudo-terminal tests
+python3 -m unittest -v test_tm8100_probe.py test_tm8100_roundtrip.py
 ```
 
 The regression suite includes differential comparisons against privately
