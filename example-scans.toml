@@ -1,0 +1,11 @@
+# Example only: export your own existing group IDs and names first.
+# Edit members only. The named group must exist in the source personality.
+[[scan_groups]]
+id = 5
+name = "WARSUG"
+members = [
+    "WAERN:110",
+    "WAERN:329",
+    "WAERN:139",
+    "WAERN:101",
+]
