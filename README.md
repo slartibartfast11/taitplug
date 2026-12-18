@@ -19,8 +19,11 @@ The read-only `tm8100_probe.py` has successfully read a real DBVer 0089 radio
 and decoded conventional channels and its inline scan group. It also includes
 experimental offline edits for a restricted 0094 file layout.
 
-`tm8100_roundtrip.py` is a more restricted, **not yet hardware-validated**
-experiment based on a complete successful OEM USB serial capture. It reads
+`tm8100_roundtrip.py` is a restricted experimental writer based on a complete
+successful OEM USB serial capture. **An unchanged native rewrite was
+hardware-validated on the tested radio on 2026-12-18**: all 175 configuration
+records matched after reset and full readback. Modified personalities have
+not yet been tested. It reads
 the radio by default. An explicit `--apply` rewrites only the live, unchanged
 configuration on the exact tested profile, then attempts a post-reset readback.
 It is not a general file uploader and is not part of the TM8200 editor.
